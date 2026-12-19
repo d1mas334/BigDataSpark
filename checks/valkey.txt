@@ -1,0 +1,12 @@
+HLEN sales:products
+HGET sales:products product:1
+HLEN sales:customers
+HGET sales:customers customer:1
+HLEN sales:periods
+HGET sales:periods year:1
+HLEN sales:stores
+HGET sales:stores store:1
+HLEN sales:suppliers
+HGET sales:suppliers supplier:1
+HLEN sales:quality
+HGET sales:quality product:1

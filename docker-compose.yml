@@ -1,0 +1,108 @@
+name: bigdataspark-lab
+x-health: &health
+  interval: 5s
+  timeout: 8s
+  retries: 48
+  start_period: 10s
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: sales
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./исходные данные:/data:ro
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "PGPASSWORD=lab psql -h 127.0.0.1 -U lab -d sales -Atc 'SELECT count(*) FROM mock_data' | grep -qx 10000"]
+    # Credentials are for the isolated local lab.
+  spark:
+    build: .
+    image: bigdataspark-lab:local
+    profiles: [jobs]
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - ./spark:/app:ro
+      - ./sql:/sql:ro
+    environment:
+      SPARK_LOCAL_IP: 127.0.0.1
+      PYTHONDONTWRITEBYTECODE: "1"
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_USER: lab
+      CLICKHOUSE_PASSWORD: lab
+      CLICKHOUSE_DB: sales
+    volumes:
+      - chdata:/var/lib/clickhouse
+    ports: ["127.0.0.1:18123:8123", "127.0.0.1:19000:9000"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "clickhouse-client", "--user", "lab", "--password", "lab", "--database", "sales", "-q", "SELECT 1"]
+
+  cassandra:
+    image: cassandra:5.0
+    profiles: [bonus]
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 100M
+      JVM_EXTRA_OPTS: "-XX:ActiveProcessorCount=2"
+    volumes:
+      - cassdata:/var/lib/cassandra
+    ports: ["127.0.0.1:19042:9042"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "cqlsh", "-e", "SELECT release_version FROM system.local"]
+
+  neo4j:
+    image: neo4j:5.26-community
+    profiles: [bonus]
+    environment:
+      NEO4J_AUTH: neo4j/labpassword
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+    volumes:
+      - graphdata:/data
+    ports: ["127.0.0.1:17474:7474", "127.0.0.1:17687:7687"]
+    healthcheck:
+      <<: *health
+      interval: 15s
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "labpassword", "RETURN 1"]
+
+  mongodb:
+    image: mongo:7
+    profiles: [bonus]
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--bind_ip_all"]
+    volumes:
+      - mongodata:/data/db
+    ports: ["127.0.0.1:27027:27017"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    profiles: [bonus]
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valdata:/data
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "valkey-cli", "ping"]
+
+volumes:
+  pgdata:
+  chdata:
+  cassdata:
+  graphdata:
+  mongodata:
+  valdata:
